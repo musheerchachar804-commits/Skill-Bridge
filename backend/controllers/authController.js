@@ -1,6 +1,6 @@
 const User = require('../models/User');
 const FreelancerProfile = require('../models/FreelancerProfile');
-const { sendTokenResponse } = require('../utils/helpers');
+const { sendTokenResponse, getCookieOptions } = require('../utils/helpers');
 
 // @desc    Register new user (client or freelancer)
 // @route   POST /api/auth/register
@@ -113,10 +113,9 @@ const login = async (req, res, next) => {
 // @route   POST /api/auth/logout
 // @access  Public
 const logout = async (req, res) => {
-  res.cookie('token', 'none', {
-    expires: new Date(Date.now() + 5 * 1000),
-    httpOnly: true
-  });
+  res.cookie('token', 'none', getCookieOptions({
+    expires: new Date(Date.now() + 5 * 1000)
+  }));
 
   res.status(200).json({
     success: true,

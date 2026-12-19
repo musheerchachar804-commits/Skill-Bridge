@@ -28,31 +28,92 @@ const contactRoutes = require('./routes/contactRoutes');
 
 const app = express();
 const server = http.createServer(app);
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
-// Initialize Socket.IO
-initSocket(server);
+// Initialize Socket.IO only in long-running server mode
+if (!isServerless) {
+  initSocket(server);
+}
+
+// Build allowed CORS origins from CLIENT_URL plus local dev origins
+const configuredOrigins = (process.env.CLIENT_URL || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const allowedOrigins = new Set([
+  ...configuredOrigins,
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5173'
+]);
+
+const isOriginAllowed = (origin) => {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/+$/, '');
+  if (allowedOrigins.has(normalized)) return true;
+  if (configuredOrigins.length === 0) return true;
+  return /^https:\/\/skill-bridge-frontend[a-z0-9-]*\.vercel\.app$/.test(normalized);
+};
 
 // Middleware
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => {
+    if (isOriginAllowed(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
   credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS']
 }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
-// Static folder for file uploads
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+// Static folder for local file uploads (not persistent on serverless)
+if (!isServerless) {
+  app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+}
 
-// Health Check
+// Root endpoint
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    platform: 'SkillBridge API',
+    status: 'online',
+    health: '/api/health',
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Health Check (always responds without requiring DB write/startup)
 app.get('/api/health', (req, res) => {
+  const mongoose = require('mongoose');
+  const dbStates = { 0: 'disconnected', 1: 'connected', 2: 'connecting', 3: 'disconnecting' };
   res.status(200).json({
     status: 'healthy',
     platform: 'SkillBridge API',
+    database: dbStates[mongoose.connection.readyState] || 'unknown',
+    environment: isServerless ? 'serverless' : (process.env.NODE_ENV || 'development'),
     uptime: process.uptime(),
     timestamp: new Date().toISOString()
   });
+});
+
+// Ensure MongoDB is connected before handling API routes
+app.use('/api', async (req, res, next) => {
+  if (req.path === '/health') return next();
+  try {
+    await connectDB();
+    return next();
+  } catch (err) {
+    console.error('[Database Middleware] Connection error:', err.message);
+    return res.status(503).json({
+      success: false,
+      message: 'Database connection is unavailable. Please verify MONGODB_URI configuration.'
+    });
+  }
 });
 
 // API Routes
@@ -85,17 +146,19 @@ const PORT = process.env.PORT || 5000;
 const startServer = async () => {
   await connectDB();
 
-  // Check if seed is needed
-  try {
-    const Category = require('./models/Category');
-    const categoryCount = await Category.countDocuments();
-    if (categoryCount === 0) {
-      console.log('[SkillBridge] Empty database detected. Running automated initial seed...');
-      const { seedDatabase } = require('./seed');
-      await seedDatabase();
+  // Check if seed is needed in local development only
+  if (process.env.NODE_ENV !== 'production') {
+    try {
+      const Category = require('./models/Category');
+      const categoryCount = await Category.countDocuments();
+      if (categoryCount === 0) {
+        console.log('[SkillBridge] Empty database detected. Running automated initial seed...');
+        const { seedDatabase } = require('./seed');
+        await seedDatabase();
+      }
+    } catch (seedErr) {
+      console.warn('[SkillBridge] Seed check note:', seedErr.message);
     }
-  } catch (seedErr) {
-    console.warn('[SkillBridge] Seed check note:', seedErr.message);
   }
 
   server.listen(PORT, () => {
@@ -107,6 +170,8 @@ const startServer = async () => {
   });
 };
 
-startServer();
+if (!isServerless) {
+  startServer();
+}
 
-module.exports = { app, server };
+module.exports = app;

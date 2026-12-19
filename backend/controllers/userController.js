@@ -24,6 +24,13 @@ const uploadAvatar = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please upload an image file.' });
     }
 
+    if (!req.file.filename) {
+      return res.status(503).json({
+        success: false,
+        message: 'Persistent file storage is not configured on this serverless deployment yet. Please configure cloud storage (e.g., Vercel Blob).'
+      });
+    }
+
     const avatarUrl = `/uploads/${req.file.filename}`;
     const user = await User.findByIdAndUpdate(
       req.user.id,
@@ -49,6 +56,13 @@ const uploadFile = async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'Please select a file to upload.' });
+    }
+
+    if (!req.file.filename) {
+      return res.status(503).json({
+        success: false,
+        message: 'Persistent file storage is not configured on this serverless deployment yet. Please configure cloud storage (e.g., Vercel Blob).'
+      });
     }
 
     const fileUrl = `/uploads/${req.file.filename}`;

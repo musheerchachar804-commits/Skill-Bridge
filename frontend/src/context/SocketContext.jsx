@@ -269,11 +269,14 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     let newSocket = null;
+    const isSocketEnabled = import.meta.env.VITE_ENABLE_SOCKET !== 'false';
+    const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+    const socketUrl = rawApiUrl ? rawApiUrl.replace(/\/api$/, '') : window.location.origin;
 
-    if (user) {
-      newSocket = io(window.location.origin, {
+    if (user && isSocketEnabled) {
+      newSocket = io(socketUrl, {
         withCredentials: true,
-        transports: ['websocket', 'polling']
+        transports: rawApiUrl ? ['websocket'] : ['websocket', 'polling']
       });
 
       newSocket.on('connect', () => {

@@ -1,23 +1,38 @@
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'skillbridge_jwt_super_secret_production_key_2026';
+const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+
+const getJwtSecret = () => {
+  if (!process.env.JWT_SECRET) {
+    if (isProduction) {
+      throw new Error('JWT_SECRET environment variable is not configured.');
+    }
+    return 'skillbridge_local_dev_jwt_secret';
+  }
+  return process.env.JWT_SECRET;
+};
+
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 const generateToken = (userId, role) => {
-  return jwt.sign({ id: userId, role }, JWT_SECRET, {
+  return jwt.sign({ id: userId, role }, getJwtSecret(), {
     expiresIn: JWT_EXPIRES_IN
   });
 };
 
+const getCookieOptions = (overrides = {}) => ({
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: isProduction ? 'none' : 'lax',
+  ...overrides
+});
+
 const sendTokenResponse = (user, statusCode, res, message = 'Success') => {
   const token = generateToken(user._id, user.role);
 
-  const cookieOptions = {
-    expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax'
-  };
+  const cookieOptions = getCookieOptions({
+    expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
+  });
 
   res.cookie('token', token, cookieOptions);
 
@@ -74,6 +89,7 @@ const paginate = async (model, query = {}, options = {}) => {
 module.exports = {
   generateToken,
   sendTokenResponse,
-  paginate,
-  JWT_SECRET
+  getCookieOptions,
+  getJwtSecret,
+  paginate
 };
